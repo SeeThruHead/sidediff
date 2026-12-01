@@ -55,7 +55,10 @@ const RpcHandlers = SidediffRpcs.toLayer(
       SetWorking: ({ noteId, status, done }) => review.setWorking(noteId, status, done),
       SetExplainer: ({ path }) => explainer.set(path),
       ListNotes: () => notes.list,
-      AddNotes: ({ notes: inputs }) => notes.add(inputs).pipe(Effect.mapError(unsavedError)),
+      AddNotes: ({ notes: inputs, continueThreads }) =>
+        (continueThreads === true ? Effect.forEach(inputs, notes.addToThread) : notes.add(inputs)).pipe(
+          Effect.mapError(unsavedError),
+        ),
       RemoveNote: ({ id }) => notes.remove(id).pipe(Effect.mapError(unsavedError)),
       ClearNotes: ({ filePath }) => notes.clear(filePath).pipe(Effect.mapError(unsavedError)),
     });

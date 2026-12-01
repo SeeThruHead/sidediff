@@ -295,7 +295,11 @@ export const SidediffRpcs = RpcGroup.make(
     error: Schema.Union([ExplainerMissing, NoteUnsaved]),
   }),
   Rpc.make('ListNotes', { success: Schema.Array(Note) }),
-  Rpc.make('AddNotes', { payload: { notes: Schema.Array(NoteInput) }, success: Schema.Array(Note), error: NoteUnsaved }),
+  Rpc.make('AddNotes', {
+    payload: { notes: Schema.Array(NoteInput), continueThreads: Schema.optionalKey(Schema.Boolean) },
+    success: Schema.Array(Note),
+    error: NoteUnsaved,
+  }),
   Rpc.make('RemoveNote', { payload: { id: Schema.NonEmptyString }, error: NoteUnsaved }),
   Rpc.make('ClearNotes', {
     payload: { filePath: Schema.optionalKey(Schema.String) },

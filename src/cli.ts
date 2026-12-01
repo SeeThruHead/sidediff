@@ -229,6 +229,7 @@ const guide = Command.make(
             ...defined({ rationale: detail, explainer: section }),
           },
         ],
+        continueThreads: true,
       });
       if (note === undefined) return yield* Console.error('the comment was not saved');
 
@@ -236,12 +237,13 @@ const guide = Command.make(
         command: { type: 'guide', ...target, side, note: note.id, ...defined({ text, anchor: section }) },
       });
 
-      yield* Console.log(`guided to ${note.filePath}:${note.line}, thread ${note.id}`);
+      const continued = note.replies === undefined ? '' : ' (continued the open thread there)';
+      yield* Console.log(`guided to ${note.filePath}:${note.line}, thread ${note.id}${continued}`);
       if (delivered === 0) yield* Console.error('no browser has the review open; the comment is saved and shows when it opens');
     }).pipe(withClient),
 ).pipe(
   Command.withDescription(
-    'take the reviewer to <file>:<line>[-end]: scroll there, select the lines, leave a comment saying why it matters, and open the explainer at --section',
+    'take the reviewer to <file>:<line>[-end]: scroll there, select the lines, leave a comment saying why it matters (in the open thread on the last line, if there is one), and open the explainer at --section',
   ),
 );
 
@@ -481,7 +483,9 @@ const reply = Command.make(
     text: Argument.String('text').pipe(Argument.variadic({ min: 0 })),
     bodyFile: Flag.File('body-file').pipe(
       Flag.optional,
-      Flag.withDescription('read the reply (markdown) from this file'),
+      Flag.withDescription(
+        'read the reply (markdown) from this file; a code block that contains ``` lines needs a longer outer fence, ````',
+      ),
     ),
     images: Flag.File('image').pipe(
       Flag.atLeast(0),

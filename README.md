@@ -129,7 +129,7 @@ sidediff where                                  # which file the reader is on
 sidediff listen [--after <id>] [--wait 600]     # blocks until the reader says something
 ```
 
-`guide` is one stop on a walkthrough. It scrolls the diff to the lines and selects them, leaves a comment under them saying why they matter (a normal thread: the reviewer can reply and the agent sees it through `sidediff threads`), and scrolls the explainer to `--section` beside it. `--text` marks a substring, `--detail` adds a longer explanation, `--side old` points at deleted lines. The agent decides what comes next; there is no prepared tour file.
+`guide` is one stop on a walkthrough. It scrolls the diff to the lines and selects them, leaves a comment under them saying why they matter (a normal thread: the reviewer can reply and the agent sees it through `sidediff threads`), and scrolls the explainer to `--section` beside it. When an open thread already sits on the same file, side and end line, the sentence joins it as a new message instead of starting a second thread. `--text` marks a substring, `--detail` adds a longer explanation, `--side old` points at deleted lines. The agent decides what comes next; there is no prepared tour file.
 
 Press Talk (or `m`) in the page to speak. Recognition uses the browser's built-in speech service (Chrome sends audio to Google; Safari uses Apple's), each finished sentence is posted to the server, and `sidediff listen` returns it. Replies are read aloud with the browser's speech synthesis.
 

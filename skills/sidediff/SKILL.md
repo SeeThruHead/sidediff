@@ -99,6 +99,7 @@ The reviewer hovers a line and presses `+` to start a thread, replies in threads
 - `sidediff resolve <note id>` once a thread is settled and the reviewer has agreed; `--reopen` to undo. Usually leave resolving to the reviewer.
 - `sidediff reply` signs as `agent`. Pass `--author <name>` only if the user asks.
 - Replies, notes and rationales render as GitHub-flavoured markdown (code blocks, lists, tables, links). Tag a fenced block with its language (` ```ts `, `sql`, `json`, `sh`) and it is highlighted like the diff; an untagged block stays plain. For a reply with code or backticks, write it to a file and pass `--body-file <file>` rather than quoting it on the command line. Attach screenshots with `--image <file>` (repeatable).
+- A code block that itself contains ` ``` ` lines (a markdown draft, a prompt, a skill file) needs an outer fence longer than any fence inside it: open and close with four backticks, ` ````md ` ... ` ```` `, or use `~~~`. A three-backtick block around a three-backtick block cannot nest in markdown: the first inner ` ``` ` closes the outer block and what follows renders as text and a stray code block.
 
 ## 3. Annotate the diff
 
@@ -155,7 +156,7 @@ sidediff guide <file>:<line>[-end] "<why they should care about this code>" --se
 One command does the whole stop, and none of it covers the diff:
 
 - scrolls the diff to the lines and selects them (`--text <substring>` also marks a word in them, `--side old` points at deleted lines);
-- leaves a comment under the lines with your sentence (`--detail "..."` adds a longer paragraph). It is an ordinary thread: the reviewer replies in it, and your listener (section 2) picks the reply up;
+- leaves a comment under the lines with your sentence (`--detail "..."` adds a longer paragraph). It is an ordinary thread: the reviewer replies in it, and your listener (section 2) picks the reply up. If an open thread already sits on the same file, side and end line, your sentence joins it as a new message, so the conversation stays in one place; a resolved thread stays closed and a new one starts;
 - scrolls the explainer panel beside the diff to `--section`, so the background for this code is in view next to it.
 
 How to guide well:
@@ -164,7 +165,7 @@ How to guide well:
 - The sentence says why *they* should care (what breaks, who it affects, what to decide), not what the code does line by line. Check it against the code before you send it.
 - Point at the narrowest range that shows it, usually the call or condition at fault, not the whole function.
 - After each stop, put what they are looking at and what you want from them in the stop's thread (the sentence, plus `--detail` or a reply for the rest), then wait. Move to the next stop in the same review when they ask ("next"); never jump to another review or branch unless they name it. Answer in the thread if they comment there.
-- Every stop leaves its comment behind, so the diff keeps a trail of why each place mattered. Remove one with `sidediff note rm <id>` if it turned out wrong.
+- Every stop leaves its comment behind, so the diff keeps a trail of why each place mattered. If one turned out wrong, say so in its thread. `sidediff note rm <id>` removes the whole thread, the reviewer's replies included, so use it only when nobody has answered.
 
 Smaller tools for pointing while you talk:
 

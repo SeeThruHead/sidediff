@@ -1,6 +1,6 @@
-import { Context, DateTime, Effect, FileSystem, Layer, Option, Path, Random, Schema, Stream, SubscriptionRef } from 'effect';
+import { Context, DateTime, Effect, FileSystem, Layer, Option, Path, Random, Schema, Semaphore, Stream, SubscriptionRef } from 'effect';
 
-import { Note, type NoteInput, NoteMissing } from './protocol.js';
+import { Note, type NoteInput, NoteMissing, isComment } from './protocol.js';
 import { Repo } from './repo.js';
 
 export class NoteWithoutLine extends Schema.TaggedError<NoteWithoutLine>()('NoteWithoutLine', {
@@ -26,12 +26,37 @@ const hex = (value: number) => value.toString(16).padStart(8, '0');
 const ordered = (notes: readonly Note[]) =>
   notes.toSorted((a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line);
 
+const latestMessageAt = (thread: Note) => thread.replies?.at(-1)?.createdAt ?? thread.createdAt;
+
+const isOpenThread = (note: Note) => isComment(note) && note.resolved !== true;
+
+const isSameLine = (a: Note, b: Note) => a.filePath === b.filePath && a.side === b.side && a.line === b.line;
+
+const openThreadAt = (notes: readonly Note[], place: Note) =>
+  notes
+    .filter((note) => isOpenThread(note) && isSameLine(note, place))
+    .toSorted((a, b) => latestMessageAt(b).localeCompare(latestMessageAt(a)))
+    .at(0);
+
+const bodyOf = ({ summary, rationale }: Note) =>
+  rationale === undefined || rationale === summary ? summary : `${summary}\n\n${rationale}`;
+
+const withMessage = (thread: Note, message: Note): Note => ({
+  ...thread,
+  ...(message.explainer === undefined ? {} : { explainer: message.explainer }),
+  replies: [
+    ...(thread.replies ?? []),
+    { id: message.id, author: message.author, body: bodyOf(message), createdAt: message.createdAt },
+  ],
+});
+
 export class Notes extends Context.Service<
   Notes,
   {
     readonly list: Effect.Effect<readonly Note[]>;
     readonly changes: Stream.Stream<readonly Note[]>;
     readonly add: (inputs: readonly NoteInput[]) => Effect.Effect<readonly Note[], NoteWithoutLine | NotesUnwritable>;
+    readonly addToThread: (input: NoteInput) => Effect.Effect<Note, NoteWithoutLine | NotesUnwritable>;
     readonly remove: (id: string) => Effect.Effect<void, NotesUnwritable>;
     readonly clear: (filePath: string | undefined) => Effect.Effect<number, NotesUnwritable>;
     readonly reply: (id: string, author: string, body: string) => Effect.Effect<Note, NoteMissing | NotesUnwritable>;
@@ -68,6 +93,8 @@ export class Notes extends Context.Service<
       const state = yield* SubscriptionRef.make(
         ordered(loaded.flatMap((note) => (Option.isSome(note) ? [note.value] : []))),
       );
+
+      const oneAtATime = (yield* Semaphore.make(1)).withPermits(1);
 
       const write = (note: Note) =>
         fs.makeDirectory(directory, { recursive: true }).pipe(
@@ -118,12 +145,23 @@ export class Notes extends Context.Service<
         yield* put(created);
 
         return created;
-      });
+      }, oneAtATime);
+
+      const addToThread = Effect.fn('Notes.addToThread')(function* (input: NoteInput) {
+        const message = yield* toNote(input);
+        const thread = openThreadAt(yield* SubscriptionRef.get(state), message);
+        const next = thread === undefined ? message : withMessage(thread, message);
+
+        yield* write(next);
+        yield* put([next]);
+
+        return next;
+      }, oneAtATime);
 
       const remove = Effect.fn('Notes.remove')(function* (id: string) {
         yield* erase(id);
         yield* SubscriptionRef.update(state, (current) => current.filter((note) => note.id !== id));
-      });
+      }, oneAtATime);
 
       const clear = Effect.fn('Notes.clear')(function* (filePath: string | undefined) {
         const doomed = (yield* SubscriptionRef.get(state)).filter(
@@ -134,7 +172,7 @@ export class Notes extends Context.Service<
         yield* SubscriptionRef.update(state, (current) => current.filter((note) => !doomed.includes(note)));
 
         return doomed.length;
-      });
+      }, oneAtATime);
 
       const change = Effect.fnUntraced(function* (id: string, edit: (note: Note) => Effect.Effect<Note>) {
         const note = yield* find(id);
@@ -144,7 +182,7 @@ export class Notes extends Context.Service<
         yield* put([next]);
 
         return next;
-      });
+      }, oneAtATime);
 
       const reply = (id: string, author: string, body: string) =>
         change(id, (note) =>
@@ -163,6 +201,7 @@ export class Notes extends Context.Service<
         list: SubscriptionRef.get(state),
         changes: SubscriptionRef.changes(state),
         add,
+        addToThread,
         remove,
         clear,
         reply,
