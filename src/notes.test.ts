@@ -118,6 +118,25 @@ it.effect('continues the thread with the latest message when a line already has 
   }).pipe(inTemporaryRepo),
 );
 
+it.effect('keeps two threads on one line apart and in order when one gets a reply', () =>
+  Effect.gen(function* () {
+    const notes = yield* Notes;
+    const [first] = yield* notes.add([stop('first')]);
+    yield* TestClock.adjust('1 second');
+    const [second] = yield* notes.add([stop('second')]);
+    yield* notes.reply(first?.id ?? '', 'reviewer', 'for the first');
+    const afterFirst = yield* notes.list;
+    yield* notes.reply(second?.id ?? '', 'reviewer', 'for the second');
+    const afterSecond = yield* notes.list;
+
+    expect(afterFirst.map((note) => note.summary)).toEqual(['first', 'second']);
+    expect(afterSecond.map((note) => [note.summary, ...bodies(note.replies)])).toEqual([
+      ['first', 'for the first'],
+      ['second', 'for the second'],
+    ]);
+  }).pipe(inTemporaryRepo),
+);
+
 it.effect('points the thread at the newest explainer section, and keeps the old one when none is given', () =>
   Effect.gen(function* () {
     const notes = yield* Notes;

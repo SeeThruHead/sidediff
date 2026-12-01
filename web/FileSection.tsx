@@ -3,9 +3,10 @@ import { type KeyboardEvent, type ReactNode, memo, useCallback, useEffect, useLa
 
 import { type Diagnostic, isComment } from '../src/protocol';
 import { useDiagnostics, useSquiggles } from './squiggles';
-import { useAtomValue } from '@effect/atom-react';
+import { useAtom, useAtomValue } from '@effect/atom-react';
 import { readFile, replyToThread, resolveThread, snapshotAtom, startThread, toComment } from './client';
 import { tokenHandlers } from './code';
+import { draftAtom, replyDraft, threadDraft } from './drafts';
 import { SectionLink } from './Explainer';
 import { RichText } from './Markdown';
 import { type FilePatch, type Note, isLineInDiff } from './patch';
@@ -69,6 +70,9 @@ type LineMark = {
   lineNumber: number;
   metadata: { id: string; type: 'anchor' | 'comment' | 'composer' };
 };
+
+const oldestFirst = (notes: readonly Note[]) =>
+  notes.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
 const place = (
   notes: readonly { readonly id: string }[],
@@ -135,6 +139,7 @@ type LineSide = 'additions' | 'deletions';
 const lineLabel = (side: LineSide, line: number) => `${side === 'deletions' ? 'L' : 'R'}${line}`;
 
 const CommentBox = ({
+  draftOf,
   placeholder,
   submitLabel,
   autoFocus,
@@ -142,6 +147,7 @@ const CommentBox = ({
   onCancel,
   extra,
 }: {
+  draftOf: string;
   placeholder: string;
   submitLabel: string;
   autoFocus: boolean;
@@ -149,7 +155,7 @@ const CommentBox = ({
   onCancel?: () => void;
   extra?: ReactNode;
 }) => {
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useAtom(draftAtom(draftOf));
   const input = useRef<HTMLTextAreaElement | null>(null);
   const submit = () => {
     if (draft.trim() === '') return;
@@ -157,11 +163,21 @@ const CommentBox = ({
     onSubmit(draft.trim());
     setDraft('');
   };
+  const cancel = () => {
+    if (onCancel === undefined) return;
+
+    setDraft('');
+    onCancel();
+  };
 
   useEffect(() => {
     if (!autoFocus) return;
 
-    const frame = requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+    const frame = requestAnimationFrame(() => {
+      const end = input.current?.value.length ?? 0;
+      input.current?.focus({ preventScroll: true });
+      input.current?.setSelectionRange(end, end);
+    });
     return () => cancelAnimationFrame(frame);
   }, [autoFocus]);
 
@@ -175,7 +191,7 @@ const CommentBox = ({
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') onCancel?.();
+          if (event.key === 'Escape') cancel();
           submitOnEnter(submit)(event);
         }}
       />
@@ -183,7 +199,7 @@ const CommentBox = ({
         <button className="primary" disabled={draft.trim() === ''} onClick={submit}>
           {submitLabel}
         </button>
-        {onCancel && <button onClick={onCancel}>Cancel</button>}
+        {onCancel && <button onClick={cancel}>Cancel</button>}
         {extra}
       </div>
     </>
@@ -222,6 +238,7 @@ const InlineThread = ({ note }: { note: Note }) => {
           ))}
           <WorkingRow noteId={note.id} />
           <CommentBox
+            draftOf={replyDraft(note.id)}
             placeholder="Reply"
             submitLabel="Reply"
             autoFocus={false}
@@ -234,7 +251,9 @@ const InlineThread = ({ note }: { note: Note }) => {
   );
 };
 
-export const OutdatedComments = ({ comments }: { comments: readonly Note[] }) => (
+export const renderThread = (note: Note) => <InlineThread key={note.id} note={note} />;
+
+export const OutdatedComments =({ comments }: { comments: readonly Note[] }) => (
   <div className="outdated-comments">
     {comments.map((note) => (
       <div key={note.id} className="outdated-comment">
@@ -251,11 +270,13 @@ export const OutdatedComments = ({ comments }: { comments: readonly Note[] }) =>
 );
 
 const InlineComposer = ({
+  draftOf,
   side,
   line,
   onSubmit,
   onCancel,
 }: {
+  draftOf: string;
   side: LineSide;
   line: number;
   onSubmit: (body: string) => void;
@@ -264,7 +285,14 @@ const InlineComposer = ({
   <div className="inline-thread composing">
     <div className="thread-header static">Comment on line {lineLabel(side, line)}</div>
     <div className="thread-body">
-      <CommentBox placeholder="Leave a comment" submitLabel="Comment" autoFocus onSubmit={onSubmit} onCancel={onCancel} />
+      <CommentBox
+        draftOf={draftOf}
+        placeholder="Leave a comment"
+        submitLabel="Comment"
+        autoFocus
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+      />
     </div>
   </div>
 );
@@ -464,9 +492,13 @@ export const FileSection = memo(function FileSection({
     [diffStyle, palette, file, releaseSelection, onLineClick],
   );
 
+  const composerDraft = composer === null ? null : threadDraft(file.path, composer.side, composer.line);
+
   const composerView =
-    composer === null ? null : (
+    composer === null || composerDraft === null ? null : (
       <InlineComposer
+        key={composerDraft}
+        draftOf={composerDraft}
         side={composer.side}
         line={composer.line}
         onCancel={() => setComposer(null)}
@@ -479,18 +511,18 @@ export const FileSection = memo(function FileSection({
 
   const lineAnnotations = useMemo(
     (): LineMark[] => [
+      ...(showComments
+        ? oldestFirst(comments).map((note) => ({
+            side: note.side,
+            lineNumber: note.line,
+            metadata: { id: note.id, type: 'comment' as const },
+          }))
+        : []),
       ...(showNotes
         ? annotations.map((note) => ({
             side: note.side,
             lineNumber: note.line,
             metadata: { id: note.id, type: 'anchor' as const },
-          }))
-        : []),
-      ...(showComments
-        ? comments.map((note) => ({
-            side: note.side,
-            lineNumber: note.line,
-            metadata: { id: note.id, type: 'comment' as const },
           }))
         : []),
       ...(composer === null
@@ -614,7 +646,7 @@ export const FileSection = memo(function FileSection({
                 const comment = comments.find((note) => note.id === id);
 
                 if (type === 'composer') return composerView;
-                if (type === 'comment') return comment === undefined ? null : <InlineThread note={comment} />;
+                if (type === 'comment') return comment === undefined ? null : renderThread(comment);
 
                 return (
                   <div

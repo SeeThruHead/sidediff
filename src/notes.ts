@@ -24,7 +24,13 @@ const decodeNote = Schema.decodeUnknownOption(Schema.fromJsonString(Note));
 const hex = (value: number) => value.toString(16).padStart(8, '0');
 
 const ordered = (notes: readonly Note[]) =>
-  notes.toSorted((a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line);
+  notes.toSorted(
+    (a, b) =>
+      a.filePath.localeCompare(b.filePath) ||
+      a.line - b.line ||
+      a.createdAt.localeCompare(b.createdAt) ||
+      a.id.localeCompare(b.id),
+  );
 
 const latestMessageAt = (thread: Note) => thread.replies?.at(-1)?.createdAt ?? thread.createdAt;
 
