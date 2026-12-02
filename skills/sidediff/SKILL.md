@@ -1,6 +1,6 @@
 ---
 name: sidediff
-description: Review a git diff with a human in the sidediff browser view (GitHub-style diff, a notes column, an optional HTML explainer panel, type hovers), walk them through it stop by stop, and answer the review comments they leave on lines of the diff. Use when the user asks to open a diff or PR in sidediff, annotate a diff, walk them through a change or take them to the next thing to look at, show an explainer beside a diff, look up types in a reviewed change, or when they comment in a running sidediff review.
+description: Review a git diff with a human in the sidediff browser view (GitHub-style diff, a notes column, an optional HTML explainer panel, type hovers), walk them through it stop by stop, and answer the review comments they leave on lines of the diff. Use when the user asks to open a diff or PR in sidediff, annotate a diff, walk them through a change or take them to the next thing to look at, show an explainer beside a diff, look up types in a reviewed change, put PRs into the review feed and write cards for them, or when they comment in a running sidediff review or feed.
 ---
 
 # sidediff
@@ -195,6 +195,51 @@ Other languages: add servers in `~/.config/sidediff/servers.json` or the reposit
 ```json
 { "servers": [ { "id": "gopls", "extensions": [".go"], "languageId": "go", "command": "gopls", "rootMarkers": ["go.mod"] } ] }
 ```
+
+## 7. The review feed (beta)
+
+The feed is one page holding an inbox of pull requests, one section per PR. You read each PR and write cards; the reviewer reads the page and answers in threads. It is a separate server from a diff review and runs from any directory.
+
+```sh
+sidediff feed                                   # serve it, in the background (port 4970)
+sidediff feed add owner/repo#42 owner/repo#43   # or the PR URL; --repo-dir <clone> to fetch into a clone you have
+sidediff feed list                              # what is in the inbox, and how many threads wait on you
+```
+
+`feed add` fetches each PR's head and base branch and diffs against their merge-base, so code cards show exactly what the PR changes. It needs `gh` logged in.
+
+For each PR:
+
+1. A short summary (two or three sentences: what the PR does and what to look at):
+
+   ```sh
+   sidediff feed summary owner/repo#42 --body-file summary.md
+   ```
+
+2. Cards, most important first:
+
+   ```sh
+   sidediff feed card add owner/repo#42 --kind decision --title "<the choice the author made>" --body-file why.md
+   sidediff feed card add owner/repo#42 --kind finding --title "<what you posted>" --link <url of the GitHub comment>
+   sidediff feed card add owner/repo#42 --kind code --title "<what this code does>" --file src/a.ts --lines 40-58
+   sidediff feed card add owner/repo#42 --kind note --title "<anything else>" --body "<markdown>"
+   ```
+
+   - `decision`: a choice the author made that the reviewer should audit. Say what was chosen, what the alternative was, and what it costs.
+   - `finding`: something already posted on the PR; `--link` points at the comment.
+   - `code`: a slice of the PR's diff. `--lines` is the new-side range; it must contain changed lines, or the command says so. Leave `--lines` out for the whole file.
+   - Bodies are markdown; follow the fence rules in section 2.
+   - `sidediff feed card rm <pr> <card id>` removes a card and its threads.
+
+3. Listen for the reviewer, as in section 2, with the feed flag:
+
+   ```sh
+   sidediff threads --feed --after <last seq> --wait 3600
+   ```
+
+   Each line is `<seq>  <kind>  <thread id>  <owner/repo#n> <card id> [<file>:<line>]  <author>: <text>`. `kind` is `thread`, `reply`, `resolved`, `reopened`, or `reaction` (the reviewer pressed Looks right or Looks weird on a card; it lands in that card's thread). Answer with `sidediff reply <thread id> --body-file answer.md`; read the whole thread with `sidediff thread <thread id>`. `working`, `resolve` and the loop rules from section 2 apply unchanged. A `reaction` of Looks weird always needs an answer: say what you think is off, or ask what they saw.
+
+A PR leaves the inbox when the reviewer presses Done, or when it is approved, merged or closed on GitHub. `sidediff feed add` brings it back with its cards.
 
 ## Keyboard (for telling the reviewer)
 

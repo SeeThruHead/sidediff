@@ -61,6 +61,11 @@ export const palettes = {
 
 export type PaletteName = keyof typeof palettes;
 
+export const savedPalette = (): PaletteName => {
+  const stored = localStorage.getItem('sidediff:palette');
+  return stored !== null && stored in palettes ? (stored as PaletteName) : 'base16-tomorrow-night-eighties';
+};
+
 const toTheme = (p: Base16) => ({
   name: p.name,
   type: 'dark' as const,

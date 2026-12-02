@@ -11,7 +11,7 @@ import { GuideLayer } from './GuideLayer';
 import { type FilePatch, type Note, type Snapshot, splitPatch } from './patch';
 import { Sidebar } from './Sidebar';
 import { PaletteContext } from './Markdown';
-import { type PaletteName, palettes, uiVars } from './themes';
+import { type PaletteName, palettes, savedPalette, uiVars } from './themes';
 import { buildTree, filesInOrder } from './tree';
 import { useViewed } from './viewed';
 import { parseIntent } from './intents';
@@ -80,11 +80,6 @@ const savedExplainerWidth = () => {
 const wideScreen = () => window.matchMedia('(min-width: 1500px)').matches;
 
 const clampExplainerWidth = (x: number) => Math.round(Math.min(Math.max(x, MIN_WIDTH), window.innerWidth - 600));
-
-const savedPalette = (): PaletteName => {
-  const stored = localStorage.getItem('sidediff:palette');
-  return stored !== null && stored in palettes ? (stored as PaletteName) : 'base16-tomorrow-night-eighties';
-};
 
 export const App = () => {
   const { snapshot, connected } = useSnapshot();

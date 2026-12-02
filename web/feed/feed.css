@@ -1,0 +1,252 @@
+.feed {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.feed-index {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 14px 0 24px;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.feed-index-header {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 0 16px 10px;
+  border-bottom: 1px solid var(--border-muted);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.feed-index-header strong {
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.feed-offline {
+  color: var(--del);
+}
+
+.feed-index ol {
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+}
+
+.feed-index a {
+  display: block;
+  padding: 6px 16px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.feed-index a:hover {
+  background: var(--panel-2);
+}
+
+.feed-index-title {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed-index-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.feed-index-count.you {
+  color: var(--note);
+}
+
+.feed-index-count.agent {
+  color: var(--accent);
+}
+
+.feed-main {
+  min-width: 0;
+  max-width: 1120px;
+  padding: 20px 32px 160px;
+}
+
+.feed-pr {
+  margin-bottom: 36px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+  scroll-margin-top: 12px;
+}
+
+.feed-pr-header {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.feed-pr-title {
+  color: var(--text-strong);
+  font-size: 18px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.feed-pr-title:hover {
+  text-decoration: underline;
+}
+
+.feed-pr-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.feed-done {
+  flex: none;
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.feed-done:hover {
+  border-color: var(--viewed);
+  color: var(--text-strong);
+}
+
+.feed-summary {
+  margin-top: 10px;
+  color: var(--text);
+}
+
+.feed-quiet {
+  color: var(--muted);
+}
+
+.feed-card {
+  margin: 14px 0 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  scroll-margin-top: 12px;
+}
+
+.feed-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.feed-card-header h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.feed-kind {
+  padding: 0 7px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.feed-kind-decision {
+  color: var(--note);
+}
+
+.feed-kind-finding {
+  color: var(--del);
+}
+
+.feed-kind-code {
+  color: var(--accent);
+}
+
+.feed-kind-note {
+  color: var(--viewed);
+}
+
+.feed-card-file {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.feed-card-link {
+  color: var(--accent);
+  font-size: 12.5px;
+}
+
+.feed-card-body {
+  margin-top: 6px;
+}
+
+.feed-code {
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+}
+
+.feed-code-placeholder {
+  background: var(--canvas);
+}
+
+.feed-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.feed-reaction {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.feed-reaction:hover {
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
+
+.feed-reaction.chosen.right {
+  border-color: var(--add);
+  color: var(--add);
+}
+
+.feed-reaction.chosen.weird {
+  border-color: var(--note);
+  color: var(--note);
+}
+
+.feed-card > .inline-thread {
+  margin: 10px 0 0;
+  max-width: none;
+}

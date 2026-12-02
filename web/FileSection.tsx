@@ -1,12 +1,13 @@
 import { PatchDiff } from '@pierre/diffs/react';
-import { type KeyboardEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type Diagnostic, isComment } from '../src/protocol';
 import { useDiagnostics, useSquiggles } from './squiggles';
-import { useAtom, useAtomValue } from '@effect/atom-react';
+import { useAtomValue } from '@effect/atom-react';
 import { readFile, replyToThread, resolveThread, snapshotAtom, startThread, toComment } from './client';
 import { tokenHandlers } from './code';
-import { draftAtom, replyDraft, threadDraft } from './drafts';
+import { CommentBox, WorkingStatus, lineLabel } from './comments';
+import { replyDraft, threadDraft } from './drafts';
 import { SectionLink } from './Explainer';
 import { RichText } from './Markdown';
 import { type FilePatch, type Note, isLineInDiff } from './patch';
@@ -89,15 +90,6 @@ const place = (
       return [...placed, { id, top: Math.max(desired, floor) }];
     }, []);
 
-const submitOnEnter = (submit: () => void) => (event: KeyboardEvent<HTMLTextAreaElement>) => {
-  if (event.key !== 'Enter') return;
-  if (event.shiftKey) return;
-  if (event.nativeEvent.isComposing) return;
-
-  event.preventDefault();
-  submit();
-};
-
 const useWorking = (noteId: string) => {
   const snapshot = useAtomValue(snapshotAtom);
   if (snapshot._tag !== 'Success') return undefined;
@@ -105,106 +97,9 @@ const useWorking = (noteId: string) => {
   return snapshot.value?.working.find((entry) => entry.noteId === noteId);
 };
 
-const useSecondsSince = (since: string | undefined) => {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (since === undefined) return;
-
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [since]);
-
-  return since === undefined ? 0 : Math.max(0, Math.round((now - Date.parse(since)) / 1000));
-};
-
-const elapsed = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
-
-const WorkingRow = ({ noteId }: { noteId: string }) => {
-  const working = useWorking(noteId);
-  const seconds = useSecondsSince(working?.since);
-  if (working === undefined) return null;
-
-  return (
-    <div className="thread-working" role="status" aria-live="polite">
-      <span className="spinner" aria-hidden="true" />
-      <span className="thread-working-text">{working.status ?? 'Agent is working'}</span>
-      <span className="thread-working-time">{elapsed(seconds)}</span>
-    </div>
-  );
-};
+const WorkingRow = ({ noteId }: { noteId: string }) => <WorkingStatus working={useWorking(noteId)} />;
 
 type LineSide = 'additions' | 'deletions';
-
-const lineLabel = (side: LineSide, line: number) => `${side === 'deletions' ? 'L' : 'R'}${line}`;
-
-const CommentBox = ({
-  draftOf,
-  placeholder,
-  submitLabel,
-  autoFocus,
-  onSubmit,
-  onCancel,
-  extra,
-}: {
-  draftOf: string;
-  placeholder: string;
-  submitLabel: string;
-  autoFocus: boolean;
-  onSubmit: (body: string) => void;
-  onCancel?: () => void;
-  extra?: ReactNode;
-}) => {
-  const [draft, setDraft] = useAtom(draftAtom(draftOf));
-  const input = useRef<HTMLTextAreaElement | null>(null);
-  const submit = () => {
-    if (draft.trim() === '') return;
-
-    onSubmit(draft.trim());
-    setDraft('');
-  };
-  const cancel = () => {
-    if (onCancel === undefined) return;
-
-    setDraft('');
-    onCancel();
-  };
-
-  useEffect(() => {
-    if (!autoFocus) return;
-
-    const frame = requestAnimationFrame(() => {
-      const end = input.current?.value.length ?? 0;
-      input.current?.focus({ preventScroll: true });
-      input.current?.setSelectionRange(end, end);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [autoFocus]);
-
-  return (
-    <>
-      <textarea
-        ref={input}
-        className="comment-input"
-        placeholder={placeholder}
-        rows={2}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') cancel();
-          submitOnEnter(submit)(event);
-        }}
-      />
-      <div className="comment-actions">
-        <button className="primary" disabled={draft.trim() === ''} onClick={submit}>
-          {submitLabel}
-        </button>
-        {onCancel && <button onClick={cancel}>Cancel</button>}
-        {extra}
-      </div>
-    </>
-  );
-};
 
 const InlineThread = ({ note }: { note: Note }) => {
   const resolved = note.resolved === true;

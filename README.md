@@ -133,6 +133,29 @@ sidediff listen [--after <id>] [--wait 600]     # blocks until the reader says s
 
 Press Talk (or `m`) in the page to speak. Recognition uses the browser's built-in speech service (Chrome sends audio to Google; Safari uses Apple's), each finished sentence is posted to the server, and `sidediff listen` returns it. Replies are read aloud with the browser's speech synthesis.
 
+## Review feed (beta)
+
+One page for a whole inbox of pull requests, one section per PR in the order they arrived. An agent reads each PR and writes cards; the reviewer reads the page and answers in threads.
+
+```sh
+sidediff feed                                     # serve the page (port 4970; --no-open, --poll-every <seconds>)
+sidediff feed add acme/shop#42 acme/api#7         # or the PR URL; --repo-dir <clone> to use a clone you have
+sidediff feed list [--all] [--json]
+sidediff feed summary acme/shop#42 --body-file summary.md
+sidediff feed card add acme/shop#42 --kind decision --title "Retries live in the client" --body-file why.md
+sidediff feed card add acme/shop#42 --kind finding --title "Missing timeout" --link <url of the posted comment>
+sidediff feed card add acme/shop#42 --kind code --title "The retry loop" --file src/pay.ts --lines 40-58
+sidediff feed card add acme/shop#42 --kind note --title "Read the migration first"
+sidediff feed card rm acme/shop#42 <card id>
+sidediff feed done acme/shop#42                   # the page has a Done button for this
+```
+
+- `feed add` fetches the PR head (`pull/<n>/head`) and the base branch with git, and diffs against their merge-base. Without `--repo-dir` it keeps a blobless clone per repository under `$XDG_STATE_HOME/sidediff/feed/repos`. PR details come from the GitHub CLI (`gh`), and private repositories authenticate through `gh auth git-credential`.
+- Cards: `decision` is a choice the author made, to audit; `finding` is something already posted on GitHub (`--link` points at the comment); `code` is a slice of the PR's real diff, the whole file or `--lines a-b` on the new side with a few lines of context, rendered like the review diff; `note` is anything else. Bodies are markdown with highlighted fences.
+- Threads work as in a review: the reviewer comments on a card or on any line of a code card, and replies and resolves. Looks right / Looks weird on a card is posted into the card's thread. The agent listens with `sidediff threads --feed` (also used when no review server runs for the current repository), reads with `sidediff thread <id>`, and answers with `sidediff reply <id>`; feed thread ids start with `t-`, so `reply`, `resolve` and `working` route on their own. Feed events print `seq  kind  thread-id  owner/repo#n card-id [file:line]  author: text`.
+- A PR leaves the inbox when the reviewer presses Done, or when GitHub shows it approved, merged or closed (checked every five minutes). `feed add` brings it back.
+- The inbox, cards and threads live in `$XDG_STATE_HOME/sidediff/feed/`, one file per PR, so they survive restarts.
+
 ## Develop
 
 ```sh

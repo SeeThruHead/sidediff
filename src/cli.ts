@@ -7,6 +7,7 @@ import { RpcClient, type RpcClientError, type RpcGroup, RpcSerialization } from 
 import { createRequire } from 'node:module';
 
 import { AssetUnreadable, attachImage } from './assets.js';
+import { defined, openBrowser } from './cli-kit.js';
 import { Explainer } from './explainer.js';
 import { agentIds, initSkill } from './init.js';
 import { Git } from './git.js';
@@ -21,30 +22,17 @@ import {
   SidediffRpcs,
 } from './protocol.js';
 import { Repo } from './repo.js';
-import { ServerInfo, freePort, serverLayer } from './server.js';
+import { ServerInfo, freePort, isAlive, serverLayer } from './server.js';
+import { awaitFirst } from './wait.js';
+import { feedCommand, feedReply, feedResolve, feedThread, feedThreads, feedWorking } from './feed/cli.js';
+import { FeedHome } from './feed/home.js';
+import { isFeedThreadId } from './feed/protocol.js';
 
 class NoServer extends Schema.TaggedError<NoServer>()('NoServer', { serverFile: Schema.String }) {
   override get message() {
     return 'no sidediff server is running for this repository; start one with `sidediff <range>`';
   }
 }
-
-class ServerGone extends Schema.TaggedError<ServerGone>()('ServerGone', { reason: Schema.String }) {
-  override get message() {
-    return `lost the sidediff server for this repository (${this.reason}); it stopped or crashed. Start it again with \`sidediff <range>\` and rerun this command`;
-  }
-}
-
-const serverGone = (reason: string) => () => new ServerGone({ reason });
-
-const awaitFirst = <A, R>(stream: Stream.Stream<A, RpcClientError.RpcClientError, R>, wait: number) =>
-  stream.pipe(
-    Stream.take(1),
-    Stream.runHead,
-    Effect.mapError((error) => new ServerGone({ reason: error.message })),
-    Effect.flatMap(Option.match({ onNone: () => Effect.fail(serverGone('it closed the connection')()), onSome: Effect.succeed })),
-    Effect.timeoutOption(Duration.seconds(wait)),
-  );
 
 class NotARepository extends Schema.TaggedError<NotARepository>()('NotARepository', { cwd: Schema.String }) {
   override get message() {
@@ -90,12 +78,6 @@ class Client extends Context.Service<
   );
 }
 
-const isAlive = (pid: number) =>
-  Effect.try(() => process.kill(pid, 0)).pipe(
-    Effect.as(true),
-    Effect.catch((error) => Effect.succeed(Predicate.hasProperty(error.cause, 'code') && error.cause.code === 'EPERM')),
-  );
-
 const print = (value: unknown) => Console.log(JSON.stringify(value));
 
 const withClient = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provide(effect, Client.layer);
@@ -125,11 +107,6 @@ const side = Flag.Literals('side', ['old', 'new']).pipe(
 );
 
 const optionalText = (name: string) => Flag.String(name).pipe(Flag.optional, Flag.map(Option.getOrUndefined));
-
-const defined = <A extends Record<string, unknown>>(fields: A) =>
-  Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as {
-    [K in keyof A]: Exclude<A[K], undefined>;
-  };
 
 const speak = Flag.Boolean('speak').pipe(Flag.withDefault(false));
 
@@ -414,37 +391,54 @@ const eventLine = (event: {
   readonly body: string;
 }) => `${event.seq}\t${event.kind}\t${event.noteId}\t${event.filePath}:${event.line}\t${event.author}: ${event.body}`;
 
+const reviewThreads = (after: number | undefined, wait: number, all: boolean) =>
+  Effect.gen(function* () {
+    const client = yield* Client;
+
+    const next = yield* awaitFirst(
+      client.Threads(after === undefined ? {} : { after }).pipe(
+        Stream.map((batch) => batch.filter((event) => all || event.author !== 'agent')),
+        Stream.filter((batch) => batch.length > 0),
+      ),
+      wait,
+    );
+
+    yield* Effect.forEach(Option.getOrElse(next, () => []), (event) => Console.log(eventLine(event)), {
+      discard: true,
+    });
+  }).pipe(withClient);
+
 const threads = Command.make(
   'threads',
   {
     after: Flag.Int('after').pipe(Flag.optional, Flag.map(Option.getOrUndefined)),
     wait: Flag.Int('wait').pipe(Flag.withDefault(600)),
     all: Flag.Boolean('all').pipe(Flag.withDefault(false)),
+    feed: Flag.Boolean('feed').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('listen to the review feed (also used when no review server runs for this repository)'),
+    ),
   },
-  ({ after, wait, all }) =>
+  ({ after, wait, all, feed }) =>
     Effect.gen(function* () {
-      const client = yield* Client;
+      if (feed) return yield* feedThreads(after, wait, all);
 
-      const next = yield* awaitFirst(
-        client.Threads(after === undefined ? {} : { after }).pipe(
-          Stream.map((batch) => batch.filter((event) => all || event.author !== 'agent')),
-          Stream.filter((batch) => batch.length > 0),
+      return yield* reviewThreads(after, wait, all).pipe(
+        Effect.catchTag('NoServer', (missing) =>
+          feedThreads(after, wait, all).pipe(Effect.catchTag('NoFeedServer', () => Effect.fail(missing))),
         ),
-        wait,
       );
-
-      yield* Effect.forEach(Option.getOrElse(next, () => []), (event) => Console.log(eventLine(event)), {
-        discard: true,
-      });
-    }).pipe(withClient),
+    }),
 ).pipe(
   Command.withDescription(
-    'wait for the next review thread, reply or resolve from the reviewer; prints seq, kind, note id, file:line and text',
+    'wait for the next review thread, reply or resolve from the reviewer; prints seq, kind, note id, file:line and text (feed events print the PR and card id in place of file:line)',
   ),
 );
 
 const thread = Command.make('thread', { id: Argument.String('id') }, ({ id }) =>
   Effect.gen(function* () {
+    if (isFeedThreadId(id)) return yield* feedThread(id);
+
     const all = yield* serverOr((client) => client.ListNotes(), Notes.use((notes) => notes.list));
     const found = all.find((note) => note.id === id);
 
@@ -494,12 +488,14 @@ const reply = Command.make(
     author: Flag.String('author').pipe(Flag.withDefault('agent')),
   },
   ({ id, text, bodyFile, images, author }) =>
-    replyBody(text, bodyFile, images).pipe(
-      Effect.flatMap((body) => Client.use((client) => client.Reply({ noteId: id, body, author }))),
-      Effect.flatMap((note) => Console.log(`replied on ${note.id} (${note.replies?.length ?? 0} replies)`)),
-      withClient,
-    ),
-).pipe(Command.withDescription('reply to a review thread; it appears in the browser immediately'));
+    Effect.gen(function* () {
+      const body = yield* replyBody(text, bodyFile, images);
+      if (isFeedThreadId(id)) return yield* feedReply(id, body, author);
+
+      const note = yield* Client.use((client) => client.Reply({ noteId: id, body, author })).pipe(withClient);
+      yield* Console.log(`replied on ${note.id} (${note.replies?.length ?? 0} replies)`);
+    }),
+).pipe(Command.withDescription('reply to a review or feed thread; it appears in the browser immediately'));
 
 const working = Command.make(
   'working',
@@ -509,12 +505,15 @@ const working = Command.make(
     done: Flag.Boolean('done').pipe(Flag.withDefault(false)),
   },
   ({ id, status, done }) =>
-    Client.use((client) =>
-      client.SetWorking({ noteId: id, done, ...(status.length > 0 ? { status: status.join(' ') } : {}) }),
-    ).pipe(
-      Effect.andThen(Console.log(done ? `${id} no longer working` : `${id} working`)),
-      withClient,
-    ),
+    Effect.gen(function* () {
+      const caption = status.length > 0 ? status.join(' ') : undefined;
+      if (isFeedThreadId(id)) return yield* feedWorking(id, caption, done);
+
+      yield* Client.use((client) => client.SetWorking({ noteId: id, done, ...defined({ status: caption }) })).pipe(
+        withClient,
+      );
+      yield* Console.log(done ? `${id} no longer working` : `${id} working`);
+    }),
 ).pipe(
   Command.withDescription(
     'show a spinner with a status under a thread (set automatically when the listener delivers a comment; cleared by reply, resolve or --done)',
@@ -525,10 +524,14 @@ const resolve = Command.make(
   'resolve',
   { id: Argument.String('id'), reopen: Flag.Boolean('reopen').pipe(Flag.withDefault(false)) },
   ({ id, reopen }) =>
-    Client.use((client) => client.Resolve({ noteId: id, resolved: !reopen, author: 'agent' })).pipe(
-      Effect.flatMap((note) => Console.log(`${note.id} ${note.resolved === true ? 'resolved' : 'reopened'}`)),
-      withClient,
-    ),
+    Effect.gen(function* () {
+      if (isFeedThreadId(id)) return yield* feedResolve(id, !reopen);
+
+      const note = yield* Client.use((client) => client.Resolve({ noteId: id, resolved: !reopen, author: 'agent' })).pipe(
+        withClient,
+      );
+      yield* Console.log(`${note.id} ${note.resolved === true ? 'resolved' : 'reopened'}`);
+    }),
 ).pipe(Command.withDescription('resolve a review thread, or reopen it with --reopen'));
 
 const noteRemove = Command.make('rm', { id: Argument.String('id') }, ({ id }) =>
@@ -552,17 +555,6 @@ const note = Command.make('note').pipe(
   Command.withDescription('notes live in <git dir>/sidediff/notes and appear in the browser as they are written'),
   Command.withSubcommands([noteAdd, noteApply, noteList, noteRemove, noteClear]),
 );
-
-const openBrowser = (url: string) =>
-  ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
-    spawner.exitCode(
-      process.platform === 'darwin'
-        ? ChildProcess.make('open', [url])
-        : process.platform === 'win32'
-          ? ChildProcess.make('cmd', ['/c', 'start', '', url])
-          : ChildProcess.make('xdg-open', [url]),
-    ),
-  ).pipe(Effect.ignore);
 
 const init = Command.make(
   'init',
@@ -638,11 +630,11 @@ const sidediff = Command.make(
     reply,
     resolve,
     working,
+    feedCommand,
   ]),
 );
 
-const AppLayer = Notes.layer.pipe(
-  Layer.provideMerge(Repo.layer),
+const AppLayer = Layer.merge(Notes.layer.pipe(Layer.provideMerge(Repo.layer)), FeedHome.layer).pipe(
   Layer.provideMerge(Git.layer),
   Layer.provideMerge(NodeServices.layer),
 );

@@ -3,7 +3,7 @@ import { createServer as createProbe } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 import { NodeHttpServer } from '@effect/platform-node';
-import { Context, Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect';
+import { Context, Duration, Effect, FileSystem, Layer, Option, Path, Predicate, Schema } from 'effect';
 import { HttpRouter, HttpServerResponse } from 'effect/http';
 import { RpcSerialization, RpcServer } from 'effect/rpc';
 
@@ -67,7 +67,7 @@ const RpcHandlers = SidediffRpcs.toLayer(
 
 const webRoot = fileURLToPath(new URL('./web', import.meta.url));
 
-const fileWithin = (root: string, relative: string) =>
+export const fileWithin = (root: string, relative: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const file = path.join(root, relative);
@@ -79,7 +79,7 @@ const fileWithin = (root: string, relative: string) =>
     );
   });
 
-const pathnameOf = (request: { readonly url: string }) => new URL(request.url, 'http://localhost').pathname;
+export const pathnameOf = (request: { readonly url: string }) => new URL(request.url, 'http://localhost').pathname;
 
 const StaticFiles = HttpRouter.add('GET', '/*', (request) => {
   const pathname = pathnameOf(request);
@@ -125,29 +125,37 @@ const portFree = (port: number, host: string) =>
 export const freePort = (start: number, host: string): Effect.Effect<number> =>
   Effect.flatMap(portFree(start, host), (free) => (free ? Effect.succeed(start) : freePort(start + 1, host)));
 
-const Announce = Layer.effectDiscard(
+export const announce = (directory: string, serverFile: string, address: { port: number; host: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const repo = yield* Repo;
-    const options = yield* ServeOptions;
 
-    const info = { port: options.port, host: options.host, pid: process.pid };
+    const info = { ...address, pid: process.pid };
 
     yield* Effect.acquireRelease(
-      fs.makeDirectory(repo.state, { recursive: true }).pipe(
-        Effect.andThen(
-          fs.writeFileString(repo.serverFile, JSON.stringify(Schema.encodeSync(ServerInfo)(info))),
-        ),
+      fs.makeDirectory(directory, { recursive: true }).pipe(
+        Effect.andThen(fs.writeFileString(serverFile, JSON.stringify(Schema.encodeSync(ServerInfo)(info)))),
       ),
       () =>
-        fs.readFileString(repo.serverFile).pipe(
+        fs.readFileString(serverFile).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ServerInfo))),
-          Effect.flatMap((current) =>
-            current.pid === info.pid ? fs.remove(repo.serverFile, { force: true }) : Effect.void,
-          ),
+          Effect.flatMap((current) => (current.pid === info.pid ? fs.remove(serverFile, { force: true }) : Effect.void)),
           Effect.ignore,
         ),
     );
+  });
+
+export const isAlive = (pid: number) =>
+  Effect.try(() => process.kill(pid, 0)).pipe(
+    Effect.as(true),
+    Effect.catch((error) => Effect.succeed(Predicate.hasProperty(error.cause, 'code') && error.cause.code === 'EPERM')),
+  );
+
+const Announce = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const repo = yield* Repo;
+    const options = yield* ServeOptions;
+
+    yield* announce(repo.state, repo.serverFile, { port: options.port, host: options.host });
   }),
 );
 
