@@ -39,9 +39,9 @@ export class FeedUnwritable extends Schema.TaggedError<FeedUnwritable>()('FeedUn
   }
 }
 
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type DraftOf<Each extends Card> = Each extends Card ? Omit<Each, 'id' | 'createdAt' | 'reaction'> : never;
 
-export type CardDraft = DistributiveOmit<Card, 'id' | 'createdAt' | 'reaction'>;
+export type CardDraft = DraftOf<Card>;
 
 export type Located = { readonly pr: FeedPr; readonly card: Card; readonly thread: FeedThread };
 

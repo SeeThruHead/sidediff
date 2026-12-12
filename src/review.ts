@@ -12,6 +12,7 @@ import {
   PubSub,
   Ref,
   Schedule,
+  type Schema,
   Stream,
   SubscriptionRef,
 } from 'effect';
@@ -64,8 +65,8 @@ const WORKING_LIMIT = Duration.minutes(15);
 const awaitsAgent = (event: ThreadEvent) =>
   event.author !== AGENT && event.kind !== 'resolved' && event.kind !== 'reopened';
 
-const versionOf = (patch: string, notes: unknown) =>
-  createHash('sha1').update(patch).update(JSON.stringify(notes)).digest('hex').slice(0, 12);
+const versionOf = (patch: string, reviewState: Schema.Json) =>
+  createHash('sha1').update(patch).update(JSON.stringify(reviewState)).digest('hex').slice(0, 12);
 
 export class Review extends Context.Service<
   Review,

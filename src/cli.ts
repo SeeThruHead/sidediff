@@ -78,12 +78,12 @@ class Client extends Context.Service<
   );
 }
 
-const print = (value: unknown) => Console.log(JSON.stringify(value));
+const printDelivery = (delivery: { readonly delivered: number }) => Console.log(JSON.stringify(delivery));
 
 const withClient = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provide(effect, Client.layer);
 
 const send = (command: ViewCommand) =>
-  Client.use((client) => client.Send({ command })).pipe(Effect.flatMap(print), withClient);
+  Client.use((client) => client.Send({ command })).pipe(Effect.flatMap(printDelivery), withClient);
 
 const location = Argument.String('location').pipe(Argument.withDescription('<file>[:line[-end]]'));
 

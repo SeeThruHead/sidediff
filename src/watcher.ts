@@ -1,4 +1,4 @@
-import { Cause, Duration, Effect, FileSystem, Ref, Schedule, Stream } from 'effect';
+import { Cause, Duration, Effect, FileSystem, type PlatformError, Ref, Schedule, Stream } from 'effect';
 
 export const WATCH_LIMIT = 256;
 
@@ -31,7 +31,7 @@ export const changedPaths = (patch: string): readonly string[] =>
     return match?.[1] === undefined ? [] : [match[1]];
   });
 
-const describe = (cause: Cause.Cause<unknown>) => {
+const describe = (cause: Cause.Cause<PlatformError.PlatformError>) => {
   const error = Cause.squash(cause);
   return error instanceof Error ? error.message : String(error);
 };
@@ -46,7 +46,7 @@ export const refreshTriggers = (
       const degraded = yield* Ref.make(false);
       const complete = yield* Ref.make(true);
 
-      const degrade = (cause: Cause.Cause<unknown>) =>
+      const degrade = (cause: Cause.Cause<PlatformError.PlatformError>) =>
         Ref.getAndSet(degraded, true).pipe(
           Effect.flatMap((already) =>
             already
