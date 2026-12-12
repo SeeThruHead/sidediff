@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import { AsyncResult } from 'effect/reactivity';
 import { PatchDiff } from '@pierre/diffs/react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -353,7 +354,7 @@ const Feed = ({ snapshot, connected }: { snapshot: FeedSnapshot; connected: bool
 export const FeedApp = () => {
   const result = useAtomValue(feedAtom);
   const connected = useAtomValue(connectedAtom);
-  const snapshot = result._tag === 'Success' ? result.value : null;
+  const snapshot = AsyncResult.isSuccess(result) ? result.value : null;
 
   if (snapshot === null) return <div className="empty">Loading the feed…</div>;
 

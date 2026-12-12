@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { type Diagnostic, isComment } from '../src/protocol';
 import { useDiagnostics, useSquiggles } from './squiggles';
 import { useAtomValue } from '@effect/atom-react';
+import { AsyncResult } from 'effect/reactivity';
 import { readFile, replyToThread, resolveThread, snapshotAtom, startThread, toComment } from './client';
 import { tokenHandlers } from './code';
 import { CommentBox, WorkingStatus, lineLabel } from './comments';
@@ -92,7 +93,7 @@ const place = (
 
 const useWorking = (noteId: string) => {
   const snapshot = useAtomValue(snapshotAtom);
-  if (snapshot._tag !== 'Success') return undefined;
+  if (!AsyncResult.isSuccess(snapshot)) return undefined;
 
   return snapshot.value?.working.find((entry) => entry.noteId === noteId);
 };

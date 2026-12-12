@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import { AsyncResult } from 'effect/reactivity';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -53,7 +54,9 @@ const cellList = (lines: readonly { readonly side: string; readonly line: number
 
 const useSourceText = (path: string | null) => {
   const result = useAtomValue(sourceAtomFor(path ?? ''));
-  return path !== null && result._tag === 'Success' ? result.value : null;
+  if (path === null) return null;
+
+  return AsyncResult.isSuccess(result) ? result.value : null;
 };
 
 const noProgress: Progress = { read: 0, total: 0 };
@@ -62,7 +65,7 @@ const useSnapshot = () => {
   const snapshot = useAtomValue(snapshotAtom);
   const connected = useAtomValue(connectedAtom);
 
-  return { snapshot: snapshot._tag === 'Success' ? snapshot.value : null, connected };
+  return { snapshot: AsyncResult.isSuccess(snapshot) ? snapshot.value : null, connected };
 };
 
 const scrollToAnchor = (id: string) =>

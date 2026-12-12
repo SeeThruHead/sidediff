@@ -1,6 +1,6 @@
 import { BrowserSocket } from '@effect/platform-browser';
 import { Duration, Effect, Layer, Predicate, Schedule, Stream } from 'effect';
-import { Atom, AtomRegistry, AtomRpc, type AsyncResult } from 'effect/reactivity';
+import { AsyncResult, Atom, AtomRegistry, AtomRpc } from 'effect/reactivity';
 import { RpcClient, RpcSerialization } from 'effect/rpc';
 
 import {
@@ -79,10 +79,8 @@ const fileAtom = Atom.family((key: string) => {
 
 const currentDiffVersion = () => {
   const snapshot = registry.get(snapshotAtom);
-  return snapshot._tag === 'Success' ? (snapshot.value?.diffVersion ?? '') : '';
+  return AsyncResult.isSuccess(snapshot) ? (snapshot.value?.diffVersion ?? '') : '';
 };
-
-const isMissingFile = (error: unknown) => Predicate.isTagged(error, 'FileMissing');
 
 export const readFile = (side: 'old' | 'new', path: string): Promise<string> => {
   const atom = fileAtom(fileKey(currentDiffVersion(), side, path));
@@ -93,7 +91,7 @@ export const readFile = (side: 'old' | 'new', path: string): Promise<string> => 
       Effect.retry({
         schedule: Schedule.exponential(Duration.millis(250)),
         times: 6,
-        while: (error) => !isMissingFile(error),
+        while: (error) => !Predicate.isTagged(error, 'FileMissing'),
       }),
     ),
   );
@@ -166,7 +164,7 @@ export const preloadSource = (path: string) => void readSource(path).catch(() =>
 
 export const isInDiff = (path: string) => {
   const snapshot = registry.get(snapshotAtom);
-  if (snapshot._tag !== 'Success') return false;
+  if (!AsyncResult.isSuccess(snapshot)) return false;
 
   return snapshot.value?.patch.includes(`\n+++ b/${path}\n`) ?? false;
 };
@@ -186,7 +184,7 @@ export const diagnosticsAtom = Atom.family((path: string) =>
 
 export const currentDiagnostics = (path: string): readonly Diagnostic[] => {
   const result = registry.get(diagnosticsAtom(path));
-  return result._tag === 'Success' ? result.value : [];
+  return AsyncResult.isSuccess(result) ? result.value : [];
 };
 
 const sendAtom = Atom.keepAlive(SidediffClient.mutation('Send'));

@@ -1,5 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
-import { Atom } from 'effect/reactivity';
+import { AsyncResult, Atom } from 'effect/reactivity';
 import { useEffect } from 'react';
 
 import type { Diagnostic, Severity } from '../src/protocol';
@@ -107,7 +107,7 @@ const repaint = (section: HTMLElement, key: string, diagnostics: readonly Diagno
 
 export const useDiagnostics = (path: string): readonly Diagnostic[] => {
   const result = useAtomValue(diagnosticsAtom(path));
-  return result._tag === 'Success' ? result.value : [];
+  return AsyncResult.isSuccess(result) ? result.value : [];
 };
 
 export const useSquiggles = (

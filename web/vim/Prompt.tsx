@@ -1,5 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
 import { Cause } from 'effect';
+import { AsyncResult, type Atom } from 'effect/reactivity';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 
 import type { SearchHit } from '../../src/protocol';
@@ -27,7 +28,9 @@ const MIN_GREP = 2;
 
 const noResults: PromptResults = { rows: [], targets: [], status: null };
 
-const failureText = (cause: Cause.Cause<unknown>) => {
+type SearchFailure = Atom.Failure<ReturnType<typeof searchRepoAtom>>;
+
+const failureText = (cause: Cause.Cause<SearchFailure>) => {
   const error = Cause.squash(cause);
   return error instanceof Error ? error.message : 'Search failed';
 };
@@ -45,11 +48,11 @@ const rankFiles = (query: string, files: readonly string[], changed: ReadonlySet
 
 export const usePromptResults = (overlay: Overlay | null, version: string, changed: ReadonlySet<string>): PromptResults => {
   const filesResult = useAtomValue(repoFilesAtom(version));
-  const files = useLastDefined(filesResult._tag === 'Success' ? filesResult.value : undefined) ?? [];
+  const files = useLastDefined(AsyncResult.isSuccess(filesResult) ? filesResult.value : undefined) ?? [];
   const grepText = overlay?.kind === 'grep' ? overlay.text.trim() : '';
   const query = useDebounced(grepText.length >= MIN_GREP ? grepText : '', 90);
   const searchResult = useAtomValue(searchRepoAtom(query));
-  const hits = useLastDefined(searchResult._tag === 'Success' ? searchResult.value : undefined) ?? [];
+  const hits = useLastDefined(AsyncResult.isSuccess(searchResult) ? searchResult.value : undefined) ?? [];
   const finderText = overlay?.kind === 'finder' ? overlay.text : null;
 
   const finderRows = useMemo(
@@ -69,7 +72,7 @@ export const usePromptResults = (overlay: Overlay | null, version: string, chang
 
   const shown = query === '' ? [] : hits;
   const status =
-    searchResult._tag === 'Failure'
+    AsyncResult.isFailure(searchResult)
       ? failureText(searchResult.cause)
       : `${shown.length}${shown.length >= 300 ? '+' : ''} matches`;
 

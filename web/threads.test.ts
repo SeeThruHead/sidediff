@@ -11,11 +11,11 @@ import type { Note } from './patch';
 const sent = vi.hoisted(() => ({ reply: vi.fn(), resolve: vi.fn() }));
 
 vi.mock('./client', async (original) => {
-  const { Atom } = await import('effect/reactivity');
+  const { AsyncResult, Atom } = await import('effect/reactivity');
 
   return {
     ...(await original<typeof import('./client')>()),
-    snapshotAtom: Atom.make({ _tag: 'Initial' }),
+    snapshotAtom: Atom.make(AsyncResult.initial()),
     replyToThread: sent.reply,
     resolveThread: sent.resolve,
   };

@@ -2,7 +2,7 @@ import { useAtomMount, useAtomSubscribe } from '@effect/atom-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { Command, Guide, Side, Step, Target } from '../src/protocol';
-import type { Atom } from 'effect/reactivity';
+import { AsyncResult, type Atom } from 'effect/reactivity';
 
 import { commandAtom } from './client';
 
@@ -160,7 +160,7 @@ export const useGuide = ({ openFile, openSection, revealNote }: GuideActions) =>
   runRef.current = run;
 
   const onDelivered = useCallback((delivered: Atom.Type<typeof commandAtom>) => {
-    if (delivered._tag === 'Success') runRef.current(delivered.value.command);
+    if (AsyncResult.isSuccess(delivered)) runRef.current(delivered.value.command);
   }, []);
 
   useAtomMount(commandAtom);
