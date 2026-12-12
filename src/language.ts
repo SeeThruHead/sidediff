@@ -127,7 +127,7 @@ export class LanguageService extends Context.Service<
         position: { line: at.line - 1, character: at.offset - 1 },
       });
 
-      const ask = (server: Context.Service.Shape<typeof LspServer>, method: string, params: unknown) =>
+      const ask = (server: Context.Service.Shape<typeof LspServer>, method: string, params: Schema.Json) =>
         server.request(method, params).pipe(
           Effect.tapError((error) => Effect.logDebug(`[lsp] ${server.id} ${method} failed`, error)),
           Effect.orElseSucceed(() => null),
@@ -161,7 +161,7 @@ export class LanguageService extends Context.Service<
         at: CodePosition,
         method: string,
         provider: 'definitionProvider' | 'referencesProvider',
-        extra: Readonly<Record<string, unknown>>,
+        extra: Schema.JsonObject,
       ) {
         const { file, servers: live } = yield* openServers(at.path);
         const capable = live.filter((server) => server.capabilities[provider] !== undefined);

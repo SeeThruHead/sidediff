@@ -51,8 +51,8 @@ const CustomServer = Schema.Struct({
   command: Schema.NonEmptyString,
   args: Schema.optionalKey(Schema.Array(Schema.String)),
   rootMarkers: Schema.optionalKey(Schema.Array(Schema.String)),
-  initializationOptions: Schema.optionalKey(Schema.Unknown),
-  settings: Schema.optionalKey(Schema.Unknown),
+  initializationOptions: Schema.optionalKey(Schema.Json),
+  settings: Schema.optionalKey(Schema.Json),
 });
 type CustomServer = typeof CustomServer.Type;
 

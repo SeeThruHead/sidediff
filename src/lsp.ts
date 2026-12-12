@@ -7,7 +7,6 @@ import {
   Layer,
   LayerMap,
   Option,
-  Predicate,
   Queue,
   Ref,
   Schema,
@@ -27,8 +26,8 @@ export const LaunchSpec = Schema.Struct({
   command: Schema.String,
   args: Schema.Array(Schema.String),
   root: Schema.String,
-  initializationOptions: Schema.optionalKey(Schema.Unknown),
-  settings: Schema.optionalKey(Schema.Unknown),
+  initializationOptions: Schema.optionalKey(Schema.Json),
+  settings: Schema.optionalKey(Schema.Json),
 });
 export type LaunchSpec = typeof LaunchSpec.Type;
 
@@ -46,10 +45,10 @@ export const LspDiagnostic = Schema.Struct({
 export type LspDiagnostic = typeof LspDiagnostic.Type;
 
 const Capabilities = Schema.Struct({
-  hoverProvider: Schema.optionalKey(Schema.Unknown),
-  definitionProvider: Schema.optionalKey(Schema.Unknown),
-  referencesProvider: Schema.optionalKey(Schema.Unknown),
-  diagnosticProvider: Schema.optionalKey(Schema.Unknown),
+  hoverProvider: Schema.optionalKey(Schema.Json),
+  definitionProvider: Schema.optionalKey(Schema.Json),
+  referencesProvider: Schema.optionalKey(Schema.Json),
+  diagnosticProvider: Schema.optionalKey(Schema.Json),
 });
 export type Capabilities = typeof Capabilities.Type;
 
@@ -57,15 +56,15 @@ const InitializeResult = Schema.Struct({ capabilities: Capabilities });
 
 const Id = Schema.Union([Schema.Int, Schema.String]);
 
-const IncomingRequest = Schema.Struct({ id: Id, method: Schema.String, params: Schema.optionalKey(Schema.Unknown) });
+const IncomingRequest = Schema.Struct({ id: Id, method: Schema.String, params: Schema.optionalKey(Schema.Json) });
 
 const IncomingResponse = Schema.Struct({
   id: Id,
-  result: Schema.optionalKey(Schema.Unknown),
+  result: Schema.optionalKey(Schema.Json),
   error: Schema.optionalKey(Schema.Struct({ message: Schema.String })),
 });
 
-const IncomingNotification = Schema.Struct({ method: Schema.String, params: Schema.optionalKey(Schema.Unknown) });
+const IncomingNotification = Schema.Struct({ method: Schema.String, params: Schema.optionalKey(Schema.Json) });
 
 const PublishDiagnostics = Schema.Struct({ uri: Schema.String, diagnostics: Schema.Array(LspDiagnostic) });
 
@@ -75,13 +74,14 @@ const ConfigurationParams = Schema.Struct({
   items: Schema.Array(Schema.Struct({ section: Schema.optionalKey(Schema.String) })),
 });
 
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
 const asRequest = Schema.decodeUnknownOption(IncomingRequest);
 const asResponse = Schema.decodeUnknownOption(IncomingResponse);
 const asNotification = Schema.decodeUnknownOption(IncomingNotification);
 const asPublishDiagnostics = Schema.decodeUnknownOption(PublishDiagnostics);
 const asConfiguration = Schema.decodeUnknownOption(ConfigurationParams);
 const asPulledDiagnostics = Schema.decodeUnknownOption(PulledDiagnostics);
+const isJsonObject = Schema.is(Schema.JsonObject);
 
 const HEADER_END = Buffer.from('\r\n\r\n');
 
@@ -99,7 +99,7 @@ const frames = (buffer: Buffer): readonly [Buffer, readonly string[]] => {
   return [rest, [buffer.subarray(start, start + length).toString('utf8'), ...more]];
 };
 
-const framed = (message: Readonly<Record<string, unknown>>) => {
+const framed = (message: Schema.JsonObject) => {
   const json = JSON.stringify({ jsonrpc: '2.0', ...message });
   return `Content-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`;
 };
@@ -112,9 +112,9 @@ const without = <K, V>(entries: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> =>
 const withEntry = <K, V>(entries: ReadonlyMap<K, V>, key: K, value: V): ReadonlyMap<K, V> =>
   new Map([...entries, [key, value]]);
 
-const settingFor = (settings: unknown, section: string | undefined) => {
+const settingFor = (settings: Schema.Json | undefined, section: string | undefined): Schema.Json => {
   if (section === undefined) return settings ?? null;
-  if (!Predicate.isObject(settings)) return null;
+  if (!isJsonObject(settings)) return null;
 
   return settings[section] ?? settings;
 };
@@ -128,7 +128,7 @@ export class LspServer extends Context.Service<
   {
     readonly id: string;
     readonly capabilities: Capabilities;
-    readonly request: (method: string, params: unknown) => Effect.Effect<unknown, LspFailed>;
+    readonly request: (method: string, params: Schema.Json) => Effect.Effect<Schema.Json, LspFailed>;
     readonly sync: (file: string, languageId: string, text: string) => Effect.Effect<void>;
     readonly diagnostics: (file: string) => Stream.Stream<readonly LspDiagnostic[]>;
   }
@@ -141,7 +141,7 @@ export class LspServer extends Context.Service<
         const scope = yield* Effect.scope;
 
         const outbox = yield* Queue.unbounded<string>();
-        const pending = yield* Ref.make<ReadonlyMap<string, Deferred.Deferred<unknown, LspFailed>>>(new Map());
+        const pending = yield* Ref.make<ReadonlyMap<string, Deferred.Deferred<Schema.Json, LspFailed>>>(new Map());
         const sequence = yield* Ref.make(0);
         const documents = yield* Ref.make<ReadonlyMap<string, Document>>(new Map());
         const published = yield* SubscriptionRef.make<ReadonlyMap<string, readonly LspDiagnostic[]>>(new Map());
@@ -158,7 +158,7 @@ export class LspServer extends Context.Service<
           )
           .pipe(Effect.mapError((error) => failed('spawn', error.message)));
 
-        const send = (message: Readonly<Record<string, unknown>>) => Queue.offer(outbox, framed(message));
+        const send = (message: Schema.JsonObject) => Queue.offer(outbox, framed(message));
 
         const publish = (uri: string, diagnostics: readonly LspDiagnostic[]) =>
           SubscriptionRef.update(published, (all) => withEntry(all, uri, diagnostics));
@@ -190,7 +190,7 @@ export class LspServer extends Context.Service<
           });
         };
 
-        const dispatch = (message: unknown) =>
+        const dispatch = (message: Schema.Json) =>
           Option.match(asRequest(message), {
             onSome: answer,
             onNone: () =>
@@ -217,9 +217,9 @@ export class LspServer extends Context.Service<
           Effect.forkScoped,
         );
 
-        const request = Effect.fn('LspServer.request')(function* (method: string, params: unknown) {
+        const request = Effect.fn('LspServer.request')(function* (method: string, params: Schema.Json) {
           const id = yield* Ref.updateAndGet(sequence, (current) => current + 1);
-          const reply = yield* Deferred.make<unknown, LspFailed>();
+          const reply = yield* Deferred.make<Schema.Json, LspFailed>();
 
           yield* Ref.update(pending, (all) => withEntry(all, String(id), reply));
           yield* send({ id, method, params });
@@ -233,7 +233,7 @@ export class LspServer extends Context.Service<
           );
         });
 
-        const notify = (method: string, params: unknown) => send({ method, params });
+        const notify = (method: string, params: Schema.Json) => send({ method, params });
 
         const rootUri = fileUri(spec.root);
         const initialized = yield* request('initialize', {
