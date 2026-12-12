@@ -1,3 +1,4 @@
+import { Option, Schema } from 'effect';
 import { useCallback, useState } from 'react';
 
 import type { FilePatch } from './patch';
@@ -9,12 +10,13 @@ const fingerprint = (patch: string): string =>
 
 const storageKey = (repo: string) => `sidediff:viewed:${repo}`;
 
+const decodeMarks = Schema.decodeOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)));
+
 const load = (repo: string): Record<string, string> => {
   const raw = localStorage.getItem(storageKey(repo));
   if (raw === null) return {};
 
-  const parsed = JSON.parse(raw) as unknown;
-  return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, string>) : {};
+  return Option.getOrElse(decodeMarks(raw), () => ({}));
 };
 
 export const useViewed = (repo: string) => {

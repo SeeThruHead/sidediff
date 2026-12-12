@@ -27,10 +27,10 @@ interface Recognition {
 type RecognitionConstructor = new () => Recognition;
 
 const recognitionConstructor = (): RecognitionConstructor | null => {
-  const scope = window as unknown as {
-    SpeechRecognition?: RecognitionConstructor;
-    webkitSpeechRecognition?: RecognitionConstructor;
-  };
+  const scope: Window & {
+    readonly SpeechRecognition?: RecognitionConstructor;
+    readonly webkitSpeechRecognition?: RecognitionConstructor;
+  } = window;
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
 };
 

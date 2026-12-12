@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Action } from './actions';
 import { type Pending, feed, noPending, tokenOf } from './keys';
 
 const press = (tokens: readonly string[], mode: 'normal' | 'overlay' = 'normal') =>
-  tokens.reduce<{ readonly pending: Pending; readonly fired: readonly unknown[] }>(
+  tokens.reduce<{ readonly pending: Pending; readonly fired: readonly (readonly [Action, number])[] }>(
     (acc, token) => {
       const fed = feed(mode, acc.pending, token);
       return { pending: fed.pending, fired: fed.action === null ? acc.fired : [...acc.fired, [fed.action, fed.count]] };

@@ -1,6 +1,6 @@
 import { File } from '@pierre/diffs/react';
 import { type ComponentProps, type ReactNode, createContext, useContext, useMemo } from 'react';
-import Markdown from 'react-markdown';
+import Markdown, { type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { type PaletteName, diffCss, palettes } from './themes';
@@ -34,27 +34,26 @@ const extensions: Readonly<Record<string, string>> = {
   toml: 'toml',
 };
 
-type MarkdownNode = {
-  readonly type?: string;
-  readonly tagName?: string;
-  readonly value?: string;
-  readonly properties?: { readonly className?: unknown };
-  readonly children?: readonly MarkdownNode[];
+type MarkdownNode = NonNullable<ExtraProps['node']>;
+
+type MarkdownContent = MarkdownNode['children'][number];
+
+const textOf = (node: MarkdownContent): string => {
+  if ('value' in node) return node.value;
+  if ('children' in node) return node.children.map(textOf).join('');
+
+  return '';
 };
 
-const textOf = (node: MarkdownNode): string =>
-  node.value ?? (node.children ?? []).map(textOf).join('');
+const isCodeElement = (node: MarkdownContent): node is MarkdownNode => node.type === 'element' && node.tagName === 'code';
 
 const languageOf = (code: MarkdownNode) => {
-  const classes = code.properties?.className;
-  if (!Array.isArray(classes)) return undefined;
-
-  const tag = classes.find((name): name is string => typeof name === 'string' && name.startsWith('language-'));
+  const tag = code.properties.className?.find((name) => name.startsWith('language-'));
   return tag?.slice('language-'.length).toLowerCase();
 };
 
 const fencedCode = (node: MarkdownNode | undefined) => {
-  const code = node?.children?.find((child) => child.tagName === 'code');
+  const code = node?.children.find(isCodeElement);
   if (code === undefined) return undefined;
 
   const extension = extensions[languageOf(code) ?? ''];
@@ -84,14 +83,14 @@ const Snippet = ({ extension, contents }: { extension: string; contents: string 
   );
 };
 
-const CodeBlock = ({ node, children, ...props }: ComponentProps<'pre'> & { node?: MarkdownNode; children?: ReactNode }) => {
+const CodeBlock = ({ node, children, ...props }: ComponentProps<'pre'> & ExtraProps & { children?: ReactNode }) => {
   const snippet = fencedCode(node);
   if (snippet === undefined) return <pre {...props}>{children}</pre>;
 
   return <Snippet extension={snippet.extension} contents={snippet.contents} />;
 };
 
-const ExternalLink = ({ node: _node, ...props }: ComponentProps<'a'> & { node?: unknown }) => (
+const ExternalLink = ({ node: _node, ...props }: ComponentProps<'a'> & ExtraProps) => (
   <a {...props} target="_blank" rel="noreferrer" />
 );
 

@@ -331,7 +331,8 @@ const Review = ({ snapshot, connected }: { snapshot: Snapshot; connected: boolea
   voiceRef.current = voice;
 
   useEffect(() => {
-    (window as unknown as { sidediffHear?: (text: string) => void }).sidediffHear = handleSpeech;
+    const hearing: Window & { sidediffHear?: (text: string) => void } = window;
+    hearing.sidediffHear = handleSpeech;
   }, [handleSpeech]);
 
   const changedByFile = useMemo(
